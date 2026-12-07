@@ -35,8 +35,10 @@ import com.example.data.model.TransactionEntity
 import com.example.localization.AppStrings
 import com.example.ui.components.*
 import androidx.core.content.FileProvider
+import android.widget.Toast
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.HisabViewModel
+import com.example.util.CustomerPhoneUtils
 import com.example.util.rememberSingleKeyFilter
 import java.io.File
 import java.text.SimpleDateFormat
@@ -57,6 +59,7 @@ fun CustomerDetailScreen(viewModel: HisabViewModel) {
     var showAddTxnType by remember { mutableStateOf<String?>(null) } // "GAVE" or "GOT"
     var pendingPinAction by remember { mutableStateOf<Pair<TransactionEntity, Boolean>?>(null) } // (txn, isDelete)
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+    var showCallNumberPicker by remember { mutableStateOf(false) }
 
     // Intercept back button to return to Customers screen
     BackHandler {
@@ -337,20 +340,41 @@ fun CustomerDetailScreen(viewModel: HisabViewModel) {
                                 // Call Button
                                 IconButton(
                                     onClick = {
-                                        val dialTarget = customer.phone.ifBlank {
-                                            customer.secondaryPhone.ifBlank {
-                                                customer.alternativePhone.ifBlank { customer.whatsapp }
+                                        val callableNumbers = CustomerPhoneUtils.getCallableNumbers(customer)
+                                        when {
+                                            callableNumbers.isEmpty() -> {
+                                                Toast.makeText(
+                                                    context,
+                                                    AppStrings.get("no_phone_number", language),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            callableNumbers.size == 1 -> {
+                                                CustomerPhoneUtils.launchDialer(context, callableNumbers.first().rawNumber)
+                                            }
+                                            else -> {
+                                                showCallNumberPicker = true
                                             }
                                         }
-                                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dialTarget"))
-                                        context.startActivity(dialIntent)
                                     },
                                     modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(RoyalBlueContainer)
+                                        .size(48.dp)
+                                        .testTag("btn_call_customer")
                                 ) {
-                                    Icon(Icons.Default.Phone, contentDescription = "Call", tint = RoyalBlue, modifier = Modifier.size(20.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(CircleShape)
+                                            .background(RoyalBlueContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Phone,
+                                            contentDescription = AppStrings.get("call_customer", language),
+                                            tint = RoyalBlue,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
 
                                 // WhatsApp Reminder Button
@@ -763,6 +787,32 @@ fun CustomerDetailScreen(viewModel: HisabViewModel) {
                 editingTransaction = null
             }
         )
+    }
+
+    // Multi-Number Call Selection Picker Bottom Sheet
+    if (showCallNumberPicker) {
+        val callableNumbers = remember(
+            customer.phone,
+            customer.secondaryPhone,
+            customer.alternativePhone,
+            customer.whatsapp
+        ) {
+            CustomerPhoneUtils.getCallableNumbers(customer)
+        }
+        if (callableNumbers.size >= 2) {
+            SelectCallNumberBottomSheet(
+                customerName = customer.name,
+                phoneOptions = callableNumbers,
+                currentLanguage = language,
+                onSelectNumber = { option ->
+                    showCallNumberPicker = false
+                    CustomerPhoneUtils.launchDialer(context, option.rawNumber)
+                },
+                onDismiss = { showCallNumberPicker = false }
+            )
+        } else {
+            showCallNumberPicker = false
+        }
     }
 }
 
